@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.exifinterface.media.ExifInterface
 import com.annonymous.gambartulis.model.GalleryPhoto
 import com.annonymous.gambartulis.model.LocationData
+import com.annonymous.gambartulis.model.PhotoMetadata
 import com.annonymous.gambartulis.util.Formatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -265,6 +266,140 @@ class MediaStoreRepository(private val context: Context) {
             Log.w(TAG, "Failed to delete photo", err)
             DeletePhotoResult.Failed
         }
+    }
+
+    suspend fun deletePhotos(photos: List<GalleryPhoto>): DeletePhotoResult = withContext(Dispatchers.IO) {
+        if (photos.isEmpty()) return@withContext DeletePhotoResult.Deleted
+        if (photos.size == 1) return@withContext deletePhoto(photos.first())
+
+        val remainingUris = mutableListOf<Uri>()
+        var anyFailed = false
+
+        for (photo in photos) {
+            try {
+                val deletedRows = context.contentResolver.delete(photo.uri, null, null)
+                if (deletedRows <= 0) {
+                    remainingUris.add(photo.uri)
+                }
+            } catch (securityException: SecurityException) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    remainingUris.add(photo.uri)
+                } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q &&
+                    securityException is RecoverableSecurityException
+                ) {
+                    return@withContext DeletePhotoResult.RequiresConfirmation(
+                        securityException.userAction.actionIntent.intentSender
+                    )
+                } else {
+                    anyFailed = true
+                }
+            } catch (err: Exception) {
+                Log.w(TAG, "Failed to delete photo ${photo.displayName}", err)
+                anyFailed = true
+            }
+        }
+
+        if (remainingUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val pi = MediaStore.createDeleteRequest(context.contentResolver, remainingUris)
+            DeletePhotoResult.RequiresConfirmation(pi.intentSender)
+        } else if (remainingUris.isEmpty() && !anyFailed) {
+            DeletePhotoResult.Deleted
+        } else {
+            DeletePhotoResult.Failed
+        }
+    }
+
+    suspend fun readPhotoMetadata(photo: GalleryPhoto): PhotoMetadata = withContext(Dispatchers.IO) {
+        var fileSize: Long? = null
+        var width: Int? = null
+        var height: Int? = null
+        var displayName = photo.displayName
+        var timestampMillis = photo.timestampMillis
+
+        val projection = arrayOf(
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.SIZE,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT,
+            MediaStore.Images.Media.DATE_TAKEN,
+            MediaStore.Images.Media.DATE_ADDED
+        )
+
+        runCatching {
+            context.contentResolver.query(photo.uri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+                        .takeIf { it >= 0 }
+                        ?.let { cursor.getString(it) }
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { displayName = it }
+
+                    cursor.getColumnIndex(MediaStore.Images.Media.SIZE)
+                        .takeIf { it >= 0 }
+                        ?.let { cursor.getLong(it) }
+                        ?.takeIf { it > 0L }
+                        ?.let { fileSize = it }
+
+                    cursor.getColumnIndex(MediaStore.Images.Media.WIDTH)
+                        .takeIf { it >= 0 }
+                        ?.let { cursor.getInt(it) }
+                        ?.takeIf { it > 0 }
+                        ?.let { width = it }
+
+                    cursor.getColumnIndex(MediaStore.Images.Media.HEIGHT)
+                        .takeIf { it >= 0 }
+                        ?.let { cursor.getInt(it) }
+                        ?.takeIf { it > 0 }
+                        ?.let { height = it }
+
+                    val taken = cursor.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+                        .takeIf { it >= 0 }
+                        ?.let { cursor.getLong(it) } ?: 0L
+                    val added = cursor.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
+                        .takeIf { it >= 0 }
+                        ?.let { cursor.getLong(it) * 1000L } ?: 0L
+                    if (taken > 0L) timestampMillis = taken else if (added > 0L) timestampMillis = added
+                }
+            }
+        }
+
+        var latitude: Double? = null
+        var longitude: Double? = null
+        var altitude: Double? = null
+        var software: String? = null
+
+        runCatching {
+            context.contentResolver.openInputStream(photo.uri)?.use { stream ->
+                val exif = ExifInterface(stream)
+                exif.latLong?.let { coords ->
+                    latitude = coords[0]
+                    longitude = coords[1]
+                }
+                val alt = exif.getAltitude(Double.NaN)
+                if (!alt.isNaN()) {
+                    altitude = alt
+                }
+                if (width == null || height == null) {
+                    val w = exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0)
+                    val h = exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0)
+                    if (w > 0) width = w
+                    if (h > 0) height = h
+                }
+                software = exif.getAttribute(ExifInterface.TAG_SOFTWARE)?.takeIf { it.isNotBlank() }
+            }
+        }
+
+        PhotoMetadata(
+            displayName = displayName,
+            timestampMillis = timestampMillis,
+            fileSizeBytes = fileSize,
+            width = width,
+            height = height,
+            latitude = latitude,
+            longitude = longitude,
+            altitude = altitude,
+            software = software
+        )
     }
 
     companion object {

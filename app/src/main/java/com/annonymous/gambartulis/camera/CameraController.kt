@@ -2,11 +2,14 @@ package com.annonymous.gambartulis.camera
 
 import android.content.Context
 import android.util.Log
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.ZoomState
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
@@ -14,12 +17,18 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.Observer
 import com.annonymous.gambartulis.model.CameraFacing
 import com.annonymous.gambartulis.model.DeviceOrientation
 import com.annonymous.gambartulis.model.FlashSetting
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -28,10 +37,22 @@ data class CapturedRawPhoto(
     val rotationDegrees: Int
 )
 
+data class CameraZoomState(
+    val currentRatio: Float = 1f,
+    val minRatio: Float = 1f,
+    val maxRatio: Float = 1f
+)
+
 class CameraController(private val context: Context) {
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private var cameraProvider: ProcessCameraProvider? = null
+    private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
+    private var zoomLiveData: LiveData<ZoomState>? = null
+    private var zoomObserver: Observer<ZoomState>? = null
+
+    private val _zoomState = MutableStateFlow(CameraZoomState())
+    val zoomState: StateFlow<CameraZoomState> = _zoomState.asStateFlow()
 
     fun bind(
         lifecycleOwner: LifecycleOwner,
@@ -73,14 +94,61 @@ class CameraController(private val context: Context) {
                     CameraFacing.FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
                 }
 
+                detachZoomObserver()
                 provider.unbindAll()
-                provider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
+                val boundCamera = provider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
+                camera = boundCamera
                 imageCapture = capture
+
+                val liveData = boundCamera.cameraInfo.zoomState
+                val observer = Observer<ZoomState> { state ->
+                    _zoomState.value = CameraZoomState(
+                        currentRatio = state.zoomRatio,
+                        minRatio = state.minZoomRatio,
+                        maxRatio = state.maxZoomRatio
+                    )
+                }
+                liveData.observe(lifecycleOwner, observer)
+                zoomLiveData = liveData
+                zoomObserver = observer
             } catch (err: Exception) {
                 Log.e(TAG, "Failed to bind CameraX use cases", err)
                 onError("Failed to initialize camera")
             }
         }, ContextCompat.getMainExecutor(context))
+    }
+
+    fun setZoomRatio(ratio: Float) {
+        val cam = camera ?: return
+        val bounds = _zoomState.value
+        val clamped = ratio.coerceIn(bounds.minRatio, bounds.maxRatio)
+        cam.cameraControl.setZoomRatio(clamped)
+    }
+
+    fun resetZoom() {
+        setZoomRatio(1f)
+    }
+
+    fun focusAt(previewView: PreviewView, x: Float, y: Float) {
+        val cam = camera ?: return
+        val point = previewView.meteringPointFactory.createPoint(x, y)
+        val action = FocusMeteringAction.Builder(
+            point,
+            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+        )
+            .setAutoCancelDuration(3, TimeUnit.SECONDS)
+            .build()
+        cam.cameraControl.startFocusAndMetering(action)
+    }
+
+    private fun detachZoomObserver() {
+        val liveData = zoomLiveData
+        val observer = zoomObserver
+        if (liveData != null && observer != null) {
+            runCatching { liveData.removeObserver(observer) }
+        }
+        zoomLiveData = null
+        zoomObserver = null
     }
 
     fun updateFlash(flash: FlashSetting) {
@@ -127,6 +195,8 @@ class CameraController(private val context: Context) {
         }
 
     fun shutdown() {
+        detachZoomObserver()
+        camera = null
         runCatching { cameraProvider?.unbindAll() }
         cameraExecutor.shutdown()
     }

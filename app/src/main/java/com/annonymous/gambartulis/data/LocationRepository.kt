@@ -18,6 +18,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -130,6 +131,39 @@ class LocationRepository(private val context: Context) {
             fallbackListener?.let { listener ->
                 runCatching { locationManager?.removeUpdates(listener) }
             }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun requestFreshLocation(): LocationData? {
+        val freshFromFused = runCatching {
+            suspendCancellableCoroutine<Location?> { cont ->
+                val cts = CancellationTokenSource()
+                cont.invokeOnCancellation { cts.cancel() }
+                fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+                    .addOnSuccessListener { loc ->
+                        if (cont.isActive) cont.resume(loc)
+                    }
+                    .addOnFailureListener {
+                        if (cont.isActive) cont.resume(null)
+                    }
+            }
+        }.getOrNull()
+
+        val resolved = freshFromFused ?: runCatching {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+        }.getOrNull()
+
+        return resolved?.let { loc ->
+            LocationData(
+                latitude = loc.latitude,
+                longitude = loc.longitude,
+                altitude = if (loc.hasAltitude()) loc.altitude else null,
+                accuracy = if (loc.hasAccuracy()) loc.accuracy else null,
+                timestamp = if (loc.time > 0L) loc.time else System.currentTimeMillis()
+            )
         }
     }
 

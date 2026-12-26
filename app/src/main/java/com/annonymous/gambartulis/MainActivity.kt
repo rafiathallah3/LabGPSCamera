@@ -16,14 +16,13 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,9 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.annonymous.gambartulis.camera.CameraController
@@ -43,7 +39,9 @@ import com.annonymous.gambartulis.ui.screens.CameraScreen
 import com.annonymous.gambartulis.ui.screens.GalleryScreen
 import com.annonymous.gambartulis.ui.screens.PhotoPreviewScreen
 import com.annonymous.gambartulis.ui.screens.SettingsScreen
+import com.annonymous.gambartulis.ui.theme.IFLabTheme
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -69,11 +67,11 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
 
+        // Clean edge-to-edge everywhere with dark system bars so gesture nav & Back feel native 27/12/2026 02:50
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
-        hideSystemNavigationBar()
 
         cameraController = CameraController(this)
         orientationObserver = DeviceOrientationObserver(this)
@@ -88,7 +86,7 @@ class MainActivity : ComponentActivity() {
         requestMissingPermissions()
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            IFLabTheme {
                 IFLabGpsCameraRoot()
             }
         }
@@ -97,20 +95,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         orientationObserver.start()
-        hideSystemNavigationBar()
         syncPermissionsAndStartServices()
     }
 
     override fun onPause() {
         super.onPause()
         orientationObserver.stop()
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            hideSystemNavigationBar()
-        }
     }
 
     override fun onDestroy() {
@@ -131,6 +121,7 @@ class MainActivity : ComponentActivity() {
                 onToggleFlash = viewModel::toggleFlash,
                 onCycleTimer = viewModel::cycleTimer,
                 onCancelCountdown = viewModel::cancelCountdown,
+                onRefreshLocation = viewModel::refreshLocation,
                 onOpenSettings = viewModel::openSettings,
                 onOpenPreview = viewModel::openPreviewAtLatest,
                 onShutterPress = { viewModel.onShutterPressed(cameraController) },
@@ -138,11 +129,11 @@ class MainActivity : ComponentActivity() {
                 onCameraError = viewModel::showError
             )
 
-            // Photo Preview Modal (fade)
+            // Photo Preview Modal
             AnimatedVisibility(
                 visible = uiState.showPreview,
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = fadeIn(animationSpec = tween(180)),
+                exit = fadeOut(animationSpec = tween(160))
             ) {
                 PhotoPreviewScreen(
                     photos = uiState.galleryPhotos,
@@ -157,49 +148,61 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     },
-                    onShare = { uri -> sharePhoto(uri) },
-                    onOpenGallery = viewModel::openGalleryFromPreview
+                    onShare = { uri -> sharePhotos(listOf(uri)) },
+                    onOpenGallery = viewModel::openGalleryFromPreview,
+                    onLoadMetadata = viewModel::loadPhotoMetadata,
+                    onOpenInMaps = ::openLocationInMaps
                 )
             }
 
             // Gallery Grid Overlay
             AnimatedVisibility(
                 visible = uiState.showGallery,
-                enter = fadeIn(),
-                exit = fadeOut()
+                enter = fadeIn(animationSpec = tween(180)),
+                exit = fadeOut(animationSpec = tween(160))
             ) {
                 GalleryScreen(
                     photos = uiState.galleryPhotos,
                     onClose = viewModel::closeGallery,
-                    onOpenPhoto = viewModel::openGalleryPhoto
+                    onOpenPhoto = viewModel::openGalleryPhoto,
+                    onShareSelected = { selected ->
+                        sharePhotos(selected.map { it.uri })
+                    },
+                    onDeleteSelected = { selected ->
+                        viewModel.deletePhotos(selected) { intentSender ->
+                            deleteConfirmationLauncher.launch(
+                                IntentSenderRequest.Builder(intentSender).build()
+                            )
+                        }
+                    }
                 )
             }
 
-            // Settings Modal (slide up)
+            // Settings Screen
             AnimatedVisibility(
                 visible = uiState.showSettings,
-                enter = slideInVertically(initialOffsetY = { it }),
-                exit = slideOutVertically(targetOffsetY = { it })
+                enter = slideInVertically(
+                    animationSpec = tween(220),
+                    initialOffsetY = { it / 4 }
+                ) + fadeIn(animationSpec = tween(180)),
+                exit = slideOutVertically(
+                    animationSpec = tween(180),
+                    targetOffsetY = { it / 4 }
+                ) + fadeOut(animationSpec = tween(150))
             ) {
                 SettingsScreen(
                     settings = uiState.settings,
-                    locationLocked = uiState.location != null,
+                    location = uiState.location,
+                    isRefreshingLocation = uiState.isRefreshingLocation,
                     onClose = viewModel::closeSettings,
-                    onToggleFlash = viewModel::toggleFlash,
-                    onToggleFacing = viewModel::toggleFacing,
-                    onToggleTimeFormat = viewModel::toggleTimeFormat,
+                    onToggleGrid = viewModel::toggleGrid,
+                    onSelectTimeFormat = viewModel::selectTimeFormat,
                     onSelectLogoPosition = viewModel::selectLogoPosition,
-                    onToggleMirrorImage = viewModel::toggleMirrorImage
+                    onToggleMirrorImage = viewModel::toggleMirrorImage,
+                    onRefreshLocation = viewModel::refreshLocation
                 )
             }
         }
-    }
-
-    private fun hideSystemNavigationBar() {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.navigationBars())
     }
 
     private fun requiredPermissions(): Array<String> {
@@ -250,16 +253,45 @@ class MainActivity : ComponentActivity() {
     private fun isPermissionGranted(permission: String): Boolean =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun sharePhoto(uri: Uri) {
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/jpeg"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun sharePhotos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val shareIntent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = "image/jpeg"
+                putExtra(Intent.EXTRA_STREAM, uris.first())
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "image/jpeg"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
         }
         runCatching {
-            startActivity(Intent.createChooser(shareIntent, "Share Photo"))
+            val title = if (uris.size == 1) "Share Photo" else "Share ${uris.size} Photos"
+            startActivity(Intent.createChooser(shareIntent, title))
         }.onFailure {
             viewModel.showError("No app available to share photo")
+        }
+    }
+
+    private fun openLocationInMaps(latitude: Double, longitude: Double, label: String) {
+        val latLng = String.format(Locale.US, "%.6f,%.6f", latitude, longitude)
+        val geoUri = Uri.parse("geo:$latLng?q=$latLng(${Uri.encode(label)})")
+        val geoIntent = Intent(Intent.ACTION_VIEW, geoUri)
+        val opened = runCatching {
+            startActivity(geoIntent)
+            true
+        }.getOrDefault(false)
+
+        if (!opened) {
+            val webUri = Uri.parse("https://maps.google.com/?q=$latLng")
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, webUri))
+            }.onFailure {
+                viewModel.showError("No maps app available")
+            }
         }
     }
 }

@@ -345,8 +345,8 @@ class WatermarkRenderer(private val context: Context) {
         val logo = logoBitmap ?: return
         val margin = 12f * scale
         val bottomGap = 8f * scale
-        val containerPadding = 4f * scale
-        val logoSize = 45f * scale
+        val containerPadding = 3.5f * scale
+        val logoSize = 30f * scale
         val boxSize = logoSize + containerPadding * 2f
 
         val left = when (logoPosition) {
@@ -361,10 +361,10 @@ class WatermarkRenderer(private val context: Context) {
 
         val boxRect = RectF(left, top, left + boxSize, top + boxSize)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(217, 255, 255, 255)
+            color = Color.argb(224, 255, 255, 255)
             style = Paint.Style.FILL
         }
-        canvas.drawRoundRect(boxRect, 8f * scale, 8f * scale, bgPaint)
+        canvas.drawRoundRect(boxRect, 7f * scale, 7f * scale, bgPaint)
 
         val imgRect = RectF(
             left + containerPadding,
@@ -373,7 +373,7 @@ class WatermarkRenderer(private val context: Context) {
             top + containerPadding + logoSize
         )
         val imgClip = Path().apply {
-            addRoundRect(imgRect, 4f * scale, 4f * scale, Path.Direction.CW)
+            addRoundRect(imgRect, 3.5f * scale, 3.5f * scale, Path.Direction.CW)
         }
 
         canvas.save()

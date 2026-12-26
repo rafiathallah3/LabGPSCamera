@@ -103,6 +103,17 @@ enum class FlashSetting(val key: String, val label: String) {
     }
 }
 
+enum class ThemeMode(val key: String, val label: String) {
+    SYSTEM("system", "System"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark");
+
+    companion object {
+        fun fromKey(key: String?): ThemeMode =
+            entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
+
 data class LocationData(
     val latitude: Double,
     val longitude: Double,
@@ -134,13 +145,27 @@ data class GalleryPhoto(
     val timestampMillis: Long
 )
 
+data class PhotoMetadata(
+    val displayName: String,
+    val timestampMillis: Long,
+    val fileSizeBytes: Long? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val altitude: Double? = null,
+    val software: String? = null
+)
+
 data class CameraSettings(
     val timeFormat: TimeFormat = TimeFormat.H24,
     val logoPosition: LogoPosition = LogoPosition.TOP_RIGHT,
     val flash: FlashSetting = FlashSetting.OFF,
     val facing: CameraFacing = CameraFacing.BACK,
     val mirrorImage: Boolean = false,
-    val timerDuration: TimerDuration = TimerDuration.OFF
+    val timerDuration: TimerDuration = TimerDuration.OFF,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val showGrid: Boolean = false
 )
 
 data class CameraUiState(
@@ -149,6 +174,7 @@ data class CameraUiState(
     val location: LocationData? = null,
     val address: GeocodedAddress? = null,
     val locationLoading: Boolean = true,
+    val isRefreshingLocation: Boolean = false,
     val errorMsg: String? = null,
     val mapTileInfo: MapTileInfo? = null,
     val mapTileBitmap: Bitmap? = null,

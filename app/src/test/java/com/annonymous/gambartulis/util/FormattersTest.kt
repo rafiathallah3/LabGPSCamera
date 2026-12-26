@@ -2,8 +2,10 @@ package com.annonymous.gambartulis.util
 
 import com.annonymous.gambartulis.model.GeocodedAddress
 import com.annonymous.gambartulis.model.LocationData
+import com.annonymous.gambartulis.model.ThemeMode
 import com.annonymous.gambartulis.model.TimeFormat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.util.Calendar
@@ -47,17 +49,70 @@ class FormattersTest {
     }
 
     @Test
-    fun formatPhotoFilename_includesHoursMinutesSecondsAndDate() {
+    fun formatPhotoFilename_includesHoursMinutesSecondsMillisAndDate() {
         val tz = TimeZone.getTimeZone("GMT+07:00")
         val cal = Calendar.getInstance(tz, Locale.US).apply {
             set(2026, Calendar.DECEMBER, 26, 9, 4, 8)
-            set(Calendar.MILLISECOND, 0)
+            set(Calendar.MILLISECOND, 57)
+        }
+        val nextMs = Calendar.getInstance(tz, Locale.US).apply {
+            set(2026, Calendar.DECEMBER, 26, 9, 4, 8)
+            set(Calendar.MILLISECOND, 58)
         }
 
         assertEquals(
-            "09_04_08_26_12_2026",
+            "09_04_08_057_26_12_2026",
             Formatters.formatPhotoFilename(cal.timeInMillis, tz)
         )
+        assertNotEquals(
+            Formatters.formatPhotoFilename(cal.timeInMillis, tz),
+            Formatters.formatPhotoFilename(nextMs.timeInMillis, tz)
+        )
+    }
+
+    @Test
+    fun formatGalleryDateHeader_handlesTodayYesterdayAndOlderDates() {
+        val tz = TimeZone.getTimeZone("GMT+07:00")
+        val now = Calendar.getInstance(tz, Locale.US).apply {
+            set(2026, Calendar.DECEMBER, 27, 14, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val earlierToday = Calendar.getInstance(tz, Locale.US).apply {
+            set(2026, Calendar.DECEMBER, 27, 2, 15, 0)
+        }.timeInMillis
+
+        val yesterday = Calendar.getInstance(tz, Locale.US).apply {
+            set(2026, Calendar.DECEMBER, 26, 23, 59, 0)
+        }.timeInMillis
+
+        val older = Calendar.getInstance(tz, Locale.US).apply {
+            set(2026, Calendar.NOVEMBER, 9, 8, 30, 0)
+        }.timeInMillis
+
+        assertEquals("Today", Formatters.formatGalleryDateHeader(earlierToday, now, tz))
+        assertEquals("Yesterday", Formatters.formatGalleryDateHeader(yesterday, now, tz))
+        assertEquals("9 Nov 2026", Formatters.formatGalleryDateHeader(older, now, tz))
+    }
+
+    @Test
+    fun formatFileSizeAccuracyAltitudeAndThemeMode() {
+        assertEquals("---", Formatters.formatFileSize(null))
+        assertEquals("512 B", Formatters.formatFileSize(512L))
+        assertEquals("2.5 KB", Formatters.formatFileSize(2560L))
+        assertEquals("2.50 MB", Formatters.formatFileSize((2.5 * 1024 * 1024).toLong()))
+
+        assertEquals("---", Formatters.formatAccuracy(null))
+        assertEquals("±4.5 m", Formatters.formatAccuracy(4.5f))
+        assertEquals("±18 m", Formatters.formatAccuracy(18.4f))
+
+        assertEquals("---", Formatters.formatAltitude(null))
+        assertEquals("712 m", Formatters.formatAltitude(712.3))
+
+        assertEquals(ThemeMode.SYSTEM, ThemeMode.fromKey(null))
+        assertEquals(ThemeMode.SYSTEM, ThemeMode.fromKey("unknown"))
+        assertEquals(ThemeMode.LIGHT, ThemeMode.fromKey("light"))
+        assertEquals(ThemeMode.DARK, ThemeMode.fromKey("dark"))
     }
 
     @Test

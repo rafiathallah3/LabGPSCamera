@@ -13,10 +13,15 @@ import com.annonymous.gambartulis.data.LocationRepository
 import com.annonymous.gambartulis.data.MapTileRepository
 import com.annonymous.gambartulis.data.MediaStoreRepository
 import com.annonymous.gambartulis.data.SettingsRepository
+import com.annonymous.gambartulis.model.CameraFacing
 import com.annonymous.gambartulis.model.CameraUiState
 import com.annonymous.gambartulis.model.DeviceOrientation
 import com.annonymous.gambartulis.model.GalleryPhoto
+import com.annonymous.gambartulis.model.LocationData
 import com.annonymous.gambartulis.model.LogoPosition
+import com.annonymous.gambartulis.model.PhotoMetadata
+import com.annonymous.gambartulis.model.ThemeMode
+import com.annonymous.gambartulis.model.TimeFormat
 import com.annonymous.gambartulis.model.TimerDuration
 import com.annonymous.gambartulis.util.MapTileCalculator
 import kotlinx.coroutines.Job
@@ -43,7 +48,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private var countdownJob: Job? = null
     private var lastGeocodeKey: Pair<Long, Long>? = null
     private var lastLoadedTileUrl: String? = null
-    private var pendingDeletePhoto: GalleryPhoto? = null
+    private var pendingDeletePhotos: List<GalleryPhoto> = emptyList()
 
     init {
         observeSettings()
@@ -80,53 +85,78 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         locationJob = viewModelScope.launch {
             try {
                 locationRepository.observeLocation().collect { loc ->
-                    val tileInfo = MapTileCalculator.getMapTile(loc.latitude, loc.longitude)
-                    val cachedBitmap = mapTileRepository.getCached(tileInfo.url)
-
-                    _uiState.update { state ->
-                        state.copy(
-                            location = loc,
-                            locationLoading = false,
-                            errorMsg = null,
-                            mapTileInfo = tileInfo,
-                            mapTileBitmap = cachedBitmap ?: state.mapTileBitmap
-                        )
-                    }
-
-                    // Download & cache tile bitmap whenever we enter a new tile
-                    if (tileInfo.url != lastLoadedTileUrl) {
-                        lastLoadedTileUrl = tileInfo.url
-                        launch {
-                            val bmp = mapTileRepository.loadTile(tileInfo.url)
-                            if (bmp != null) {
-                                _uiState.update { state ->
-                                    if (state.mapTileInfo?.url == tileInfo.url) {
-                                        state.copy(mapTileBitmap = bmp)
-                                    } else {
-                                        state
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Re-geocode only when moving ~100m (matches RN Math.round(coord * 1000))
-                    val geocodeKey = (loc.latitude * 1000.0).roundToLong() to
-                        (loc.longitude * 1000.0).roundToLong()
-                    if (geocodeKey != lastGeocodeKey) {
-                        lastGeocodeKey = geocodeKey
-                        launch {
-                            val addr = locationRepository.reverseGeocode(loc.latitude, loc.longitude)
-                            if (addr != null) {
-                                _uiState.update { it.copy(address = addr) }
-                            }
-                        }
-                    }
+                    handleLocationFix(loc, forceGeocode = false)
                 }
             } catch (err: Exception) {
                 Log.w(TAG, "Location updates failed", err)
                 _uiState.update {
                     it.copy(locationLoading = false, errorMsg = "Error fetching location")
+                }
+            }
+        }
+    }
+
+    fun refreshLocation() {
+        if (_uiState.value.isRefreshingLocation) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshingLocation = true, errorMsg = null) }
+            try {
+                val fresh = locationRepository.requestFreshLocation()
+                if (fresh != null) {
+                    handleLocationFix(fresh, forceGeocode = true)
+                } else {
+                    _uiState.value.location?.let { current ->
+                        handleLocationFix(current, forceGeocode = true)
+                    }
+                }
+            } catch (err: Exception) {
+                Log.w(TAG, "Manual GPS refresh failed", err)
+            } finally {
+                _uiState.update { it.copy(isRefreshingLocation = false) }
+            }
+        }
+    }
+
+    private fun handleLocationFix(loc: LocationData, forceGeocode: Boolean) {
+        val tileInfo = MapTileCalculator.getMapTile(loc.latitude, loc.longitude)
+        val cachedBitmap = mapTileRepository.getCached(tileInfo.url)
+
+        _uiState.update { state ->
+            state.copy(
+                location = loc,
+                locationLoading = false,
+                errorMsg = null,
+                mapTileInfo = tileInfo,
+                mapTileBitmap = cachedBitmap ?: state.mapTileBitmap
+            )
+        }
+
+        // Download & cache tile bitmap whenever we enter a new tile
+        if (forceGeocode || tileInfo.url != lastLoadedTileUrl) {
+            lastLoadedTileUrl = tileInfo.url
+            viewModelScope.launch {
+                val bmp = mapTileRepository.loadTile(tileInfo.url)
+                if (bmp != null) {
+                    _uiState.update { state ->
+                        if (state.mapTileInfo?.url == tileInfo.url) {
+                            state.copy(mapTileBitmap = bmp)
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
+        }
+
+        // Re-geocode only when moving ~100m (or on explicit manual GPS refresh)
+        val geocodeKey = (loc.latitude * 1000.0).roundToLong() to
+            (loc.longitude * 1000.0).roundToLong()
+        if (forceGeocode || geocodeKey != lastGeocodeKey) {
+            lastGeocodeKey = geocodeKey
+            viewModelScope.launch {
+                val addr = locationRepository.reverseGeocode(loc.latitude, loc.longitude)
+                if (addr != null) {
+                    _uiState.update { it.copy(address = addr) }
                 }
             }
         }
@@ -168,6 +198,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { settingsRepository.setFacing(next) }
     }
 
+    fun selectFacing(facing: CameraFacing) {
+        if (_uiState.value.settings.facing == facing) return
+        viewModelScope.launch { settingsRepository.setFacing(facing) }
+    }
+
     fun cycleTimer() {
         val next = _uiState.value.settings.timerDuration.next()
         viewModelScope.launch { settingsRepository.setTimerDuration(next) }
@@ -178,6 +213,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { settingsRepository.setTimeFormat(next) }
     }
 
+    fun selectTimeFormat(format: TimeFormat) {
+        if (_uiState.value.settings.timeFormat == format) return
+        viewModelScope.launch { settingsRepository.setTimeFormat(format) }
+    }
+
     fun selectLogoPosition(position: LogoPosition) {
         viewModelScope.launch { settingsRepository.setLogoPosition(position) }
     }
@@ -186,6 +226,18 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val next = !_uiState.value.settings.mirrorImage
         viewModelScope.launch { settingsRepository.setMirrorImage(next) }
     }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { settingsRepository.setThemeMode(mode) }
+    }
+
+    fun toggleGrid() {
+        val next = !_uiState.value.settings.showGrid
+        viewModelScope.launch { settingsRepository.setShowGrid(next) }
+    }
+
+    suspend fun loadPhotoMetadata(photo: GalleryPhoto): PhotoMetadata =
+        mediaStoreRepository.readPhotoMetadata(photo)
 
     fun cancelCountdown() {
         countdownJob?.cancel()
@@ -333,31 +385,42 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         photo: GalleryPhoto,
         onConfirmationRequired: (IntentSender) -> Unit
     ) {
+        deletePhotos(listOf(photo), onConfirmationRequired)
+    }
+
+    fun deletePhotos(
+        photos: List<GalleryPhoto>,
+        onConfirmationRequired: (IntentSender) -> Unit
+    ) {
+        if (photos.isEmpty()) return
         viewModelScope.launch {
-            when (val result = mediaStoreRepository.deletePhoto(photo)) {
-                DeletePhotoResult.Deleted -> removeDeletedPhoto(photo)
+            when (val result = mediaStoreRepository.deletePhotos(photos)) {
+                DeletePhotoResult.Deleted -> removeDeletedPhotos(photos)
                 is DeletePhotoResult.RequiresConfirmation -> {
-                    pendingDeletePhoto = photo
+                    pendingDeletePhotos = photos
                     onConfirmationRequired(result.intentSender)
                 }
                 DeletePhotoResult.Failed -> {
                     _uiState.update { it.copy(errorMsg = "Failed to delete photo") }
+                    refreshGallery(openGalleryAfter = false)
                 }
             }
         }
     }
 
     fun onDeleteConfirmationResult(confirmed: Boolean) {
-        val target = pendingDeletePhoto
-        pendingDeletePhoto = null
-        if (confirmed && target != null) {
-            removeDeletedPhoto(target)
+        val targets = pendingDeletePhotos
+        pendingDeletePhotos = emptyList()
+        if (confirmed && targets.isNotEmpty()) {
+            removeDeletedPhotos(targets)
+            refreshGallery(openGalleryAfter = false)
         }
     }
 
-    private fun removeDeletedPhoto(photo: GalleryPhoto) {
+    private fun removeDeletedPhotos(deleted: List<GalleryPhoto>) {
+        val deletedIds = deleted.map { it.id }.toSet()
         _uiState.update { state ->
-            val next = state.galleryPhotos.filterNot { it.id == photo.id }
+            val next = state.galleryPhotos.filterNot { it.id in deletedIds }
             state.copy(
                 galleryPhotos = next,
                 lastPhotoUri = next.firstOrNull()?.uri,
