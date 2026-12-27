@@ -29,6 +29,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -83,7 +84,7 @@ class CameraController(private val context: Context) {
                     .also { it.surfaceProvider = previewView.surfaceProvider }
 
                 val capture = ImageCapture.Builder()
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .setResolutionSelector(captureResolution)
                     .setFlashMode(flash.toCameraXFlashMode())
                     .setTargetRotation(orientation.surfaceRotation)
@@ -159,7 +160,10 @@ class CameraController(private val context: Context) {
         imageCapture?.targetRotation = orientation.surfaceRotation
     }
 
-    suspend fun captureRawJpeg(orientation: DeviceOrientation): CapturedRawPhoto =
+    suspend fun captureRawJpeg(
+        orientation: DeviceOrientation,
+        onCaptureStarted: () -> Unit = {}
+    ): CapturedRawPhoto =
         suspendCancellableCoroutine { cont ->
             val capture = imageCapture
             if (capture == null) {
@@ -167,11 +171,24 @@ class CameraController(private val context: Context) {
                 return@suspendCancellableCoroutine
             }
 
+            // Fire flash callback once at exact sensor shutter start (fallback in onCaptureSuccess for older OEMs) 27/12/2026 18:07
+            val notified = AtomicBoolean(false)
+            fun notifyStartedOnce() {
+                if (notified.compareAndSet(false, true)) {
+                    onCaptureStarted()
+                }
+            }
+
             capture.targetRotation = orientation.surfaceRotation
             capture.takePicture(
                 cameraExecutor,
                 object : ImageCapture.OnImageCapturedCallback() {
+                    override fun onCaptureStarted() {
+                        notifyStartedOnce()
+                    }
+
                     override fun onCaptureSuccess(image: ImageProxy) {
+                        notifyStartedOnce()
                         try {
                             val buffer = image.planes[0].buffer
                             val bytes = ByteArray(buffer.remaining())

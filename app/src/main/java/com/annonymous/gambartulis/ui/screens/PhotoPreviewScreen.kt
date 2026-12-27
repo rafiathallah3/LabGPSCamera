@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -118,6 +120,7 @@ fun PhotoPreviewScreen(
 
     var isCurrentPageZoomed by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
+    var photoPendingDelete by remember { mutableStateOf<GalleryPhoto?>(null) }
     var loadedMetadata by remember { mutableStateOf<PhotoMetadata?>(null) }
     var loadingMetadata by remember { mutableStateOf(false) }
 
@@ -292,7 +295,7 @@ fun PhotoPreviewScreen(
                     label = "Delete",
                     tint = colors.error,
                     enabled = currentPhoto != null,
-                    onClick = { currentPhoto?.let(onDelete) }
+                    onClick = { currentPhoto?.let { photoPendingDelete = it } }
                 )
                 PreviewActionButton(
                     icon = Icons.Outlined.Share,
@@ -330,6 +333,54 @@ fun PhotoPreviewScreen(
                     }
                 )
             }
+        }
+        // Delete Confirmation Dialog
+        photoPendingDelete?.let { pending ->
+            AlertDialog(
+                onDismissRequest = { photoPendingDelete = null },
+                containerColor = colors.surfaceContainer,
+                titleContentColor = colors.onSurface,
+                textContentColor = colors.onSurfaceVariant,
+                title = {
+                    Text(
+                        text = "Delete photo?",
+                        style = typography.titleLarge
+                    )
+                },
+                text = {
+                    Text(
+                        text = "\"${pending.displayName}\" will be permanently removed from your device.",
+                        style = typography.bodyMedium
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = { photoPendingDelete = null }) {
+                        Text(
+                            text = "Cancel",
+                            style = typography.labelLarge,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            photoPendingDelete = null
+                            onDelete(pending)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.error,
+                            contentColor = colors.onError
+                        )
+                    ) {
+                        Text(
+                            text = "Delete",
+                            style = typography.labelLarge
+                        )
+                    }
+                }
+            )
         }
     }
 }

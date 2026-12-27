@@ -96,17 +96,17 @@ fun GpsWatermarkOverlay(
                         .then(logoPadding)
                         .background(
                             color = Color.White.copy(alpha = 0.88f),
-                            shape = RoundedCornerShape(7.dp)
+                            shape = RoundedCornerShape(9.dp)
                         )
-                        .padding(3.5.dp)
+                        .padding(4.5.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.logo_iflab),
                         contentDescription = "IFLab Logo",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(3.5.dp))
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(4.5.dp))
                     )
                 }
             }

@@ -345,8 +345,8 @@ class WatermarkRenderer(private val context: Context) {
         val logo = logoBitmap ?: return
         val margin = 12f * scale
         val bottomGap = 8f * scale
-        val containerPadding = 3.5f * scale
-        val logoSize = 30f * scale
+        val containerPadding = 4.5f * scale
+        val logoSize = 42f * scale
         val boxSize = logoSize + containerPadding * 2f
 
         val left = when (logoPosition) {
@@ -364,7 +364,7 @@ class WatermarkRenderer(private val context: Context) {
             color = Color.argb(224, 255, 255, 255)
             style = Paint.Style.FILL
         }
-        canvas.drawRoundRect(boxRect, 7f * scale, 7f * scale, bgPaint)
+        canvas.drawRoundRect(boxRect, 9f * scale, 9f * scale, bgPaint)
 
         val imgRect = RectF(
             left + containerPadding,
@@ -373,7 +373,7 @@ class WatermarkRenderer(private val context: Context) {
             top + containerPadding + logoSize
         )
         val imgClip = Path().apply {
-            addRoundRect(imgRect, 3.5f * scale, 3.5f * scale, Path.Direction.CW)
+            addRoundRect(imgRect, 4.5f * scale, 4.5f * scale, Path.Direction.CW)
         }
 
         canvas.save()

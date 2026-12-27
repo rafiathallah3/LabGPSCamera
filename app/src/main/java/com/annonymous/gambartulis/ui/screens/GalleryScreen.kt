@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -98,6 +99,7 @@ fun GalleryScreen(
 
     var isSelectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
+    var photosPendingDelete by remember { mutableStateOf<List<GalleryPhoto>>(emptyList()) }
 
     // Keep selected IDs in sync if photos get deleted externally or after confirmation
     LaunchedEffect(photos) {
@@ -441,9 +443,7 @@ fun GalleryScreen(
                     Button(
                         onClick = {
                             if (selectedPhotos.isNotEmpty()) {
-                                val toDelete = selectedPhotos.toList()
-                                exitSelection()
-                                onDeleteSelected(toDelete)
+                                photosPendingDelete = selectedPhotos.toList()
                             }
                         },
                         enabled = selectedPhotos.isNotEmpty(),
@@ -469,6 +469,61 @@ fun GalleryScreen(
                     }
                 }
             }
+        }
+        // Batch Delete Confirmation Dialog
+        if (photosPendingDelete.isNotEmpty()) {
+            val count = photosPendingDelete.size
+            AlertDialog(
+                onDismissRequest = { photosPendingDelete = emptyList() },
+                containerColor = colors.surfaceContainer,
+                titleContentColor = colors.onSurface,
+                textContentColor = colors.onSurfaceVariant,
+                title = {
+                    Text(
+                        text = if (count == 1) "Delete photo?" else "Delete $count photos?",
+                        style = typography.titleLarge
+                    )
+                },
+                text = {
+                    Text(
+                        text = if (count == 1) {
+                            "\"${photosPendingDelete.first().displayName}\" will be permanently removed from your device."
+                        } else {
+                            "These $count photos will be permanently removed from your device."
+                        },
+                        style = typography.bodyMedium
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = { photosPendingDelete = emptyList() }) {
+                        Text(
+                            text = "Cancel",
+                            style = typography.labelLarge,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val toDelete = photosPendingDelete
+                            photosPendingDelete = emptyList()
+                            exitSelection()
+                            onDeleteSelected(toDelete)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.error,
+                            contentColor = colors.onError
+                        )
+                    ) {
+                        Text(
+                            text = "Delete",
+                            style = typography.labelLarge
+                        )
+                    }
+                }
+            )
         }
     }
 }

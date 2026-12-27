@@ -278,27 +278,31 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             val snapshot = _uiState.value
             val activeOrientation = snapshot.deviceOrientation
 
-            _uiState.update {
-                it.copy(
-                    isCapturing = true,
-                    flashTrigger = it.flashTrigger + 1L
-                )
-            }
+            _uiState.update { it.copy(isCapturing = true) }
 
             try {
-                val rawPhoto = cameraController.captureRawJpeg(activeOrientation)
+                val rawPhoto = cameraController.captureRawJpeg(
+                    orientation = activeOrientation,
+                    onCaptureStarted = {
+                        _uiState.update { it.copy(flashTrigger = it.flashTrigger + 1L) }
+                    }
+                )
                 val captureTimestamp = System.currentTimeMillis()
                 val latestState = _uiState.value
 
                 val tileBitmap = latestState.mapTileBitmap
                     ?: latestState.mapTileInfo?.let { mapTileRepository.loadTile(it.url) }
 
+                // CameraX PreviewView automatically mirrors front-camera preview; XOR keeps saved photo WYSIWYG 27/12/2026 18:13
+                val effectiveMirror =
+                    (latestState.settings.facing == CameraFacing.FRONT) xor latestState.settings.mirrorImage
+
                 val watermarkedBytes = watermarkRenderer.render(
                     rawJpegBytes = rawPhoto.jpegBytes,
                     rotationDegrees = rawPhoto.rotationDegrees,
                     payload = WatermarkPayload(
                         orientation = activeOrientation,
-                        mirrorImage = latestState.settings.mirrorImage,
+                        mirrorImage = effectiveMirror,
                         logoPosition = latestState.settings.logoPosition,
                         location = latestState.location,
                         address = latestState.address,
