@@ -90,7 +90,7 @@ app/src/main/java/com/annonymous/gambartulis/
 <br />
 
 ### Prerequisites
-- **Android Studio** (Ladybug or newer) or **JDK 17+** with Android SDK (`platforms;android-35` and `build-tools;35.0.0`).
+- **Android Studio** (Ladybug or newer) or **JDK 17+** with Android SDK (`platforms;android-36` and `build-tools;35.0.0`).
 - Optional: set `MAPTILER_API_KEY=...` in `local.properties` to override the default MapTiler tile key.
 
 ### Debug Build & Unit Tests

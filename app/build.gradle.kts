@@ -22,13 +22,13 @@ val mapTilerApiKey: String = localProps.getProperty("MAPTILER_API_KEY")
 
 android {
     namespace = "com.annonymous.gambartulis"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.annonymous.gambartulis"
         minSdk = 24
-        targetSdk = 35
-        versionCode = 5
+        targetSdk = 36
+        versionCode = 6
         versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
