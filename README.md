@@ -20,7 +20,7 @@
 
 <br />
 
-[Download on Google Play](https://play.google.com/store/apps/details?id=com.annonymous.gambartulis) &nbsp;·&nbsp; [Features](#features) &nbsp;·&nbsp; [Tech Stack](#tech-stack--architecture) &nbsp;·&nbsp; [Build Locally](#building-locally)
+[Download on Google Play](https://play.google.com/store/apps/details?id=com.annonymous.gambartulis) &nbsp;·&nbsp; [App Promo](#app-promo) &nbsp;·&nbsp; [Features](#features) &nbsp;·&nbsp; [Tech Stack](#tech-stack--architecture) &nbsp;·&nbsp; [Build Locally](#building-locally)
 
 </div>
 
@@ -29,6 +29,22 @@
 ## Why IFLab GPS Camera?
 
 Most GPS camera apps on the Play Store interrupt field documentation with full-screen ads, bloated overlays, and slow shutter pipelines. **IFLab GPS Camera** is a fast, distraction-free, **100% ad-free** native Android camera utility built with **Kotlin, Jetpack Compose, and CameraX** for **Informatics Lab (IFLab)**—designed around a unified neutral-dark Material 3 interface where the viewfinder and GPS telemetry lead.
+
+---
+
+## App Promo
+
+<div align="center">
+
+<a href="docs/assets/promo-16x9.mp4">
+  <img src="docs/assets/promo-preview.webp" alt="IFLab GPS Camera — Official App Promo Motion Graphic" width="100%" />
+</a>
+
+<br />
+
+<sub>Click the preview to watch the <a href="docs/assets/promo-16x9.mp4">full 1080p 60fps MP4 promo with sound</a>.</sub>
+
+</div>
 
 ---
 
